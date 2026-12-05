@@ -1,32 +1,35 @@
-fn parse_amount(input: &str) -> Result<u64, String> {
-    if let Some(split_input) = input.split_once('.') {
-        if split_input.1.len() > 2 {
-            return Err("has more than 2 d.p.".into());
-        }
-
-        let pounds_in_pence = match split_input.0.parse::<u64>() {
-            Ok(pounds) => pounds * 100,
-            Err(e) => return Err(e.to_string()),
-        };
-
-        let one_digit = split_input.1.len() == 1;
-        let pence = match split_input.1.parse::<u64>() {
-            Ok(pence) => {
-                if one_digit {
-                    pence * 10
-                } else {
-                    pence
-                }
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        Ok(pounds_in_pence + pence)
-    } else {
-        match input.parse::<u64>() {
-            Ok(pence) => Ok(pence * 100),
-            Err(e) => Err(e.to_string()),
-        }
+fn parse_digits(s: &str) -> Result<u64, String> {
+    if s.is_empty() || !s.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("'{s}' is not a valid amount, e.g. 12.50"));
     }
+    s.parse::<u64>()
+        .map_err(|_| "amount is too large".to_string())
+}
+
+fn parse_amount(input: &str) -> Result<u64, String> {
+    let (pounds_str, pence_str) = match input.split_once('.') {
+        Some((pounds, pence)) => (pounds, Some(pence)),
+        None => (input, None),
+    };
+
+    let pounds = parse_digits(pounds_str)?;
+
+    let pence = match pence_str {
+        None => 0,
+        Some(p) => {
+            let value = parse_digits(p)?;
+            match p.len() {
+                1 => value * 10,
+                2 => value,
+                _ => return Err("amount has more than 2 decimal places".into()),
+            }
+        }
+    };
+
+    pounds
+        .checked_mul(100)
+        .and_then(|p| p.checked_add(pence))
+        .ok_or_else(|| "amount is too large".to_string())
 }
 
 #[cfg(test)]
@@ -70,5 +73,25 @@ mod tests {
     #[test]
     fn rejects_three_dp() {
         assert!(parse_amount("12.345").is_err());
+    }
+
+    #[test]
+    fn rejects_plus_sign() {
+        assert!(parse_amount("+5").is_err());
+    }
+
+    #[test]
+    fn rejects_plus_in_pence() {
+        assert!(parse_amount("12.+5").is_err());
+    }
+
+    #[test]
+    fn rejects_overflow() {
+        assert!(parse_amount("184467440737095517").is_err());
+    }
+
+    #[test]
+    fn rejects_two_dots() {
+        assert!(parse_amount("1.2.3").is_err());
     }
 }
